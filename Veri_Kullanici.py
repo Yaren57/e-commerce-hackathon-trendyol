@@ -3,15 +3,7 @@ import os
 
 
 def analyze_parquet_files():
-    """
-    ENGLISH:
-    Analyzes Parquet files and displays missing values in a table.
-    
-    TÜRKÇE:
-    Parquet dosyalarını analiz eder ve eksik değerleri tablo halinde gösterir
-    """
-
-    # Dosya yolları
+   
     file_paths = {
         'Fashion_search_log': 'YOUR FILE PATH',
         'Fashion_sitewide_log': 'YOUR FILE PATH',
@@ -26,7 +18,6 @@ def analyze_parquet_files():
 
     all_data = []
 
-    # Her dosyayı analiz et
     for file_name, file_path in file_paths.items():
         try:
             if not os.path.exists(file_path):
@@ -35,7 +26,6 @@ def analyze_parquet_files():
 
             df = pd.read_parquet(file_path)
 
-            # Her sütun için bilgi topla
             for column in df.columns:
                 missing_count = df[column].isnull().sum()
                 missing_percent = (missing_count / len(df)) * 100
@@ -52,7 +42,6 @@ def analyze_parquet_files():
         except Exception as e:
             print(f"❌ {file_name}: Hata - {str(e)}")
 
-    # Sonuçları tablo halinde göster
     if all_data:
         result_df = pd.DataFrame(all_data)
         print("\nEKSİK DEĞER ANALİZ TABLOSU")
