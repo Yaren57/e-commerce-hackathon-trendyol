@@ -7,7 +7,7 @@ import catboost as cb
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 
-# ---- Paths & constants ----
+
 DATA_ROOT  = "Your Path"
 OUTPUT_DIR = "Your Path"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -21,7 +21,6 @@ ALPHA_UC = 200.0   # (user, content)
 ALPHA_TC = 100.0   # (term, content)
 ALPHA_C  = 50.0    # (content)
 
-# ---- Logical file patterns (only those used by the pipeline) ----
 LOGICAL_FILES = {
     "train_sessions": [
         "**/train_sessions.parquet",
@@ -70,21 +69,8 @@ LOGICAL_FILES = {
     ],
 }
 
-# ---- Helpers ----
 def find_one(root, patterns):
-    '''
-	ENGLISH:
-    •	Does: Scans root with multiple glob patterns and returns the first matching file path (sorted for determinism).
-	•	Inputs: root: str, patterns: list[str].
-	•	Returns: str | None.
-	•	Notes: Stops at the first non-empty match list.
 
-  	TURKISH:
-   	•	Ne yapar: Bir kök klasörde, verilen çoklu glob pattern’lerinden ilk eşleşen dosya yolunu döndürür.
-	•	Girdi: root (str), patterns (list[str]).
-	•	Çıktı: Yol (str) ya da None.
-	•	Not: İlk bulunanı döndürür (deterministik olması için sort var).
-	'''
     for pat in patterns:
         paths = sorted(glob.glob(os.path.join(root, pat), recursive=True))
         if paths:
@@ -92,18 +78,7 @@ def find_one(root, patterns):
     return None
 
 def require_file(logical_name):
-    '''
-    ENGLISH:
-    •	Does: Looks up a logical name in LOGICAL_FILES, finds the first existing path, logs a message.
-	•	Returns: str | None.
-	•	Notes: Used to locate data files; prints a warning if missing.
-
-	TÜRKÇE:
-	•	Ne yapar: Bir kök klasörde, verilen çoklu glob pattern’lerinden ilk eşleşen dosya yolunu döndürür.
-	•	Girdi: root (str), patterns (list[str]).
-	•	Çıktı: Yol (str) ya da None.
-	•	Not: İlk bulunanı döndürür (deterministik olması için sort var).
-    '''
+    
     path = find_one(DATA_ROOT, LOGICAL_FILES[logical_name])
     if path is None:
         print(f"[UYARI] '{logical_name}' için dosya bulunamadı. Bu sinyal atlanacak.")
@@ -112,32 +87,11 @@ def require_file(logical_name):
     return path
 
 def schema_of(p):
-    '''
-    ENGLISH:
-    •	Does: Loads the Polars schema (column names/types) from a Parquet path.
-	•	Returns: pl.Schema.
-
-	TÜRKÇE:
-	•	Ne yapar: Parquet’in Polars schemasını (kolon adları/tipleri) döndürür.
-	•	Girdi: Yol.
-	•	Çıktı: pl.Schema.
-    '''
+    
     return pl.scan_parquet(p).collect_schema()
 
 def make_session_strings(rank_df: pl.DataFrame) -> pl.DataFrame:
-    '''
-    ENGLISH:
-    •	Does: From (session_id, content_id_hashed, score) builds one line per session by sorting items, deduping in order, and joining IDs with spaces into a prediction string.
-	•	Returns: pl.DataFrame[session_id, prediction].
-	•	Notes: Sorts by session_id asc, score desc, content_id_hashed asc.
-
-	TÜRKÇE:
-	•	Ne yapar: (session_id, content_id_hashed, score) tablosunu oturum bazında sıralayıp tek bir “prediction” string’ine çevirir.
-	•	Girdi: pl.DataFrame.
-	•	Çıktı: pl.DataFrame(session_id, prediction).
-	•	Not: Skoru azalan, id’yi alfabetik sıralar; tekrarları unique(maintain_order=True) ile kırpar.
-
-	'''
+   
     out = (
         rank_df
         .with_columns([
@@ -152,7 +106,6 @@ def make_session_strings(rank_df: pl.DataFrame) -> pl.DataFrame:
     )
     return out
 
-# ---- Locate files & create lazy frames ----
 train_sessions_file = require_file("train_sessions")
 test_sessions_file  = require_file("test_sessions")
 content_file        = require_file("content_search_log")
@@ -174,20 +127,10 @@ term_search_lf       = pl.scan_parquet(term_search_file)       if term_search_fi
 content_metadata_lf  = pl.scan_parquet(content_md_file)        if content_md_file        else None
 content_price_lf     = pl.scan_parquet(content_pr_file)        if content_pr_file        else None
 
-# ---- CTR helpers ----
+# CTR helpers 
 def _smoothed_ctr_from_lf(lf: pl.LazyFrame, group_cols, alpha: float, prior: float,
                           score_name: str, n_name: str) -> pl.DataFrame:
-    '''
-    ENGLISH:
-    •	Does: Computes Bayesian-smoothed CTR per group_cols using a label column clicked.
-	•	Returns: pl.DataFrame[group_cols..., score_name, n_name].
-	•	Notes: score = (clicks + alpha*prior) / (n + alpha); n_name holds group count.
-
-	TÜRKÇE:
-    •	Ne yapar: Bir LazyFrame üzerinde (clicked) hedefi ile grup CTR’ı Bayes smoothing ile hesaplar.
-	•	Çıktı: pl.DataFrame([... group_cols, score_name, n_name]).
-	•	Not: alpha ile prior karışımı; n_name grup örnek sayısıdır.
-	'''
+    
     lf2 = (
         lf.select(group_cols + [TARGET_COL])
           .filter(pl.col(TARGET_COL).is_not_null())
@@ -210,15 +153,7 @@ def _smoothed_ctr_from_lf(lf: pl.LazyFrame, group_cols, alpha: float, prior: flo
         return lf2.collect()
 
 def _compute_global_mean_from_lf(lf: pl.LazyFrame) -> float:
-    '''
-    ENGLISH:
-    •	Does: Global mean of the target (clicked) for a LazyFrame.
-	•	Returns: float (prior).
-
-	TÜRKÇE:
-	•	Ne yapar: (clicked) kolonunun global ortalamasını döndürür (prior için).
-	•	Çıktı: float.
-	'''
+    
     return (
         lf.select(TARGET_COL)
           .filter(pl.col(TARGET_COL).is_not_null())
@@ -229,16 +164,7 @@ def _compute_global_mean_from_lf(lf: pl.LazyFrame) -> float:
     )
 
 def _prior_from_click_imp(lf: pl.LazyFrame, click_col: str, imp_col: str) -> float:
-    '''
-    ENGLISH:
-    •	Does: Derives a prior as sum(click)/sum(impression) safely (guards against zero).
-	•	Returns: float.
-
-	TÜRKÇE:
-	•	Ne yapar: sum(click)/sum(impression) ile site/genel prior üretir.
-	•	Çıktı: float.
-	•	Not: impression=0 durumuna koruma var.
-	'''
+    
     return (
         lf.select([pl.col(click_col).sum().alias("__c"), pl.col(imp_col).sum().alias("__i")])
           .collect()
@@ -250,15 +176,7 @@ def _smoothed_ctr_from_click_imp(lf: pl.LazyFrame, group_cols,
                                  click_col: str, imp_col: str,
                                  alpha: float, prior: float,
                                  score_name: str, n_name: str) -> pl.DataFrame:
-    '''
-    ENGLISH:
-    •	Does: Smoothed CTR using click/impression totals per group.
-	•	Returns: pl.DataFrame[group_cols..., score_name, n_name].
-
-	TÜRKÇE:
-    •	Ne yapar: Click/Impression toplamlarından smoothed CTR hesaplar (örn. term veya content top terms log’ları).
-	•	Çıktı: pl.DataFrame([... group_cols, score_name, n_name]).
-	'''
+    
     g = (
         lf.select(group_cols + [click_col, imp_col])
           .group_by(group_cols)
@@ -279,18 +197,7 @@ def _smoothed_ctr_from_click_imp(lf: pl.LazyFrame, group_cols,
         return g.collect()
 
 def _term_idf_from_top_terms(lf: pl.LazyFrame) -> pl.DataFrame | None:
-    '''
-    ENGLISH:
-    •	Does: Builds an IDF-like score for search_term_normalized:
-        term_idf = log((N+1)/(df+1)), where df = # unique contents the term appears on; N = # unique contents overall.
-	•	Needs: Columns search_term_normalized, content_id_hashed.
-	•	Returns: pl.DataFrame[search_term_normalized, term_idf] | None.
-
-	TÜRKÇE:
-	•	Ne yapar: content_top_terms_log’tan IDF-benzeri skor üretir: log((N+1)/(df+1)).
-	•	Girdi: LazyFrame’de search_term_normalized, content_id_hashed olmalı.
-	•	Çıktı: pl.DataFrame(search_term_normalized, term_idf) veya None.
-	'''
+    
     names = set(lf.collect_schema().names())
     need = {"search_term_normalized","content_id_hashed"}
     if not need.issubset(names):
@@ -307,19 +214,9 @@ def _term_idf_from_top_terms(lf: pl.LazyFrame) -> pl.DataFrame | None:
     ).select(["search_term_normalized","term_idf"])
     return idf.collect()
 
-# ---- Feature builders ----
+# Feature builders 
 def enrich_sessions_with_content_lazy(sessions_lf: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Enriches sessions with content metadata and daily price/rating snapshot; also derives ts_date from ts_hour.
-	•	Returns: pl.LazyFrame.
-	•	Notes: Joins content_metadata_lf on content_id_hashed. If price data has update_date, it casts to ts_date and joins on [content_id_hashed, ts_date].
-
-	TÜRKÇE:
-	•	Ne yapar: Oturum satırlarına content metadata ve fiyat/review snapshot’larını join’ler; ts_hour → ts_date.
-	•	Çıktı: LazyFrame (left join’lerle zenginleşmiş).
-	•	Not: Fiyat datası günlük ise content_id_hashed, ts_date ile eşler.
-	'''
+    
     out = sessions_lf
     if "ts_hour" in sessions_lf.collect_schema().names():
         out = out.with_columns(pl.col("ts_hour").cast(pl.Datetime).dt.truncate("1h"))
@@ -338,16 +235,7 @@ def enrich_sessions_with_content_lazy(sessions_lf: pl.LazyFrame) -> pl.LazyFrame
     return out
 
 def fill_missing_values_polars(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Fills common numeric nulls, creates missing flags, imputes content_rate_avg by category mean (fallback to global), normalizes cv_tags and creates tag_count.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Eksikleri doldurur, eksik bayrakları çıkarır, kategori ortalamasıyla rating doldurur, cv_tags’ı normalize eder.
-	•	Çıktı: LazyFrame.
-	•	Not: Sayısal bazı kolonlar 0 ile doldurulur; tag sayısı çıkarılır.
-	'''
+   
     out = df
     if set(["content_rate_avg"]).issubset(out.collect_schema().names()):
         out = out.with_columns(pl.col("content_rate_avg").is_null().cast(pl.Int8).alias("rating_missing"))
@@ -389,15 +277,7 @@ def fill_missing_values_polars(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def add_advanced_features(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Adds price/discount features (price_gap, discount_pct, has_discount, log_selling_price), category price stats (z, tiers, ratios), review ratios, rating/popularity tiers.
-	•	Returns: pl.LazyFrame.
 
-	TÜRKÇE:
-	•	Ne yapar: Fiyata/indirime, popülerliğe ve rating’e bağlı türev özellikler (gap, discount_pct, tier’lar, z-score vb.).
-	•	Çıktı: LazyFrame.
-	'''
     names = set(df.collect_schema().names())
     def has(*cols): return all(c in names for c in cols)
     out = df
@@ -468,17 +348,7 @@ def add_advanced_features(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def add_in_session_ranks_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Per-session ranks for price/discount/rating + normalized percentage ranks in each session.
-	•	Returns: pl.LazyFrame.
-	•	Notes: Uses rank("dense") and then divides by the session max to get 0–1 scales.
-
-	TÜRKÇE:
-	•	Ne yapar: Oturum içi fiyat/indirim/rating rank ve yüzde özelliklerini üretir.
-	•	Çıktı: LazyFrame.
-	•	Not: rank('dense'); sonrasında 0-1 ölçekli yüzde özellikleri.
-	'''
+   
     names = set(df.collect_schema().names())
     out = df
     if "session_id" in names and "selling_price" in names:
@@ -495,15 +365,7 @@ def add_in_session_ranks_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def add_time_and_recency_features_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Extracts time features: hour, weekday (dow), weekend flag, sin/cos encodings; derives ts_date; computes content_age_days if content_creation_date exists.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Zaman özellikleri: saat, hafta günü, sin/cos encoding, ts_date, ve varsa içerik yaş (content_age_days).
-	•	Çıktı: LazyFrame.
-	'''
+   
     names = set(df.collect_schema().names())
     out = df
     if "ts_hour" in names:
@@ -539,15 +401,7 @@ def add_time_and_recency_features_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def add_session_aggregates_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Session-level aggregates (median/min/max price, mean rating, max discount) and per-row deltas/ratios vs session stats.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Oturum bazında medyan/min/max fiyat, ortalama rating, max indirim gibi agregalar ve fark/oran türevleri.
-	•	Çıktı: LazyFrame.
-	'''
+    
     names = set(df.collect_schema().names())
     if "session_id" not in names:
         return df
@@ -579,17 +433,7 @@ def add_session_aggregates_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def add_cat_match_features_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Tokenizes query and category names; computes Jaccard overlaps and any-match flags for L1/L2/leaf categories; legacy term_in_*_cat flags included.
-	•	Needs: search_term_normalized (+ category columns if present).
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Sorgu token’ları ile kategori adlarının token’ları arasında Jaccard / any-match ve legacy term_in_*_cat bayrakları.
-	•	Gereken: search_term_normalized ve ilgili kategori kolonları.
-	•	Çıktı: LazyFrame.
-    '''
+    
     names = set(df.collect_schema().names())
     if "search_term_normalized" not in names:
         return df
@@ -636,17 +480,7 @@ def add_cat_match_features_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
     return out.drop([c for c in tmp_cols if c in set(out.collect_schema().names())])
 
 def add_text_match_features_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Tokenizes query and cv_tags (comma-separated), then computes Jaccard and any-match flags; also outputs token lengths.
-	•	Needs: search_term_normalized, cv_tags.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Sorgu token’ları ile cv_tags token’larının Jaccard ve eşleşme sayısı üzerinden özellik üretir.
-	•	Gereken: search_term_normalized, cv_tags.
-	•	Çıktı: LazyFrame.
-	'''
+   
     names = set(df.collect_schema().names())
     if "search_term_normalized" not in names or "cv_tags" not in names:
         return df
@@ -684,15 +518,7 @@ def add_text_match_features_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def add_ctr_flags_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: For every n_* column, adds log1p_n_* and cold_* (n<=0) flags; ensures n_* are floats.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: n_* kolonları için log1p_n_* ve cold-start bayrakları üretir; n_*’leri float’a çevirir.
-	•	Çıktı: LazyFrame.
-	'''
+ 
     names = set(df.collect_schema().names())
     out = df
     n_cols = [c for c in names if c.startswith("n_")]
@@ -705,17 +531,7 @@ def add_ctr_flags_lazy(df: pl.LazyFrame) -> pl.LazyFrame:
     return out
 
 def _daily_content_search_rollups():
-    '''
-    ENGLISH:
-    •	Does: From content search logs, creates daily click/impression by content, then rolling windows (7/14/30d) of sums and CTRs, plus log1p impressions.
-	•	Returns: pl.LazyFrame[content_id_hashed, d, cs_click_*d, cs_impr_*d, cs_ctr_*d, log1p_cs_impr_*].
-	•	Notes: Uses group_by_dynamic with daily windows; output is sorted by content_id_hashed, d.
-
-	TÜRKÇE:
-	•	Ne yapar: content_search_log’dan günlük bazlı click/impr üretir; 7/14/30g rolling toplamlar ve CTR’lar çıkarır.
-	•	Çıktı: LazyFrame(content_id_hashed, d, cs_click_*d, cs_impr_*d, cs_ctr_*d, log1p_cs_impr_*).
-	•	Not: group_by_dynamic ile pencereler; sonraki as-of join için d sıralıdır.
-    '''
+    
     if not content_file:
         return None
     cs = (
@@ -764,17 +580,7 @@ def _daily_content_search_rollups():
     return roll
 
 def join_content_search_rollups_asof(sessions_lf: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: AS-OF join of sessions (by content_id_hashed and date) to the rolling content-search metrics (7/14/30d) as of the previous day.
-	•	Returns: pl.LazyFrame.
-	•	Important: For join_asof, both sides need to be sorted by the join key date; if you see errors, add explicit .sort(["content_id_hashed","ts_date"]) and .sort(["content_id_hashed","d"]).
-
-	TÜRKÇE:
-	•	Ne yapar: Oturum satırlarını (içerik, tarih) ile as-of biçimde 7/14/30g arkalı içerik-search metrikleriyle zenginleştirir.
-	•	Çıktı: LazyFrame.
-	•	Önemli: join_asof için left_on/right_on (tarih) kolonları sıralı olmalıdır. Gerekirse with_columns(...).sort("ts_date") ekleyin.
-	'''
+  
     roll = _daily_content_search_rollups()
     if roll is None:
         return sessions_lf
@@ -789,17 +595,7 @@ def join_content_search_rollups_asof(sessions_lf: pl.LazyFrame) -> pl.LazyFrame:
     return lf
 
 def join_user_affinity_oof_like(lf: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Adds user-level affinity signals from sitewide logs: total clicks (log1p) and a price preference proxy (price_tier_cat - price_over_cat_median).
-	•	Needs: user_sitewide_lf and price_tier_cat.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Kullanıcı-genel tıklama hacmi (log1p) ve fiyat tier’ı ile relatif fiyatın farkı gibi kullanıcı eğilim sinyalleri ekler.
-	•	Gereken: user_sitewide_lf ve price_tier_cat.
-	•	Çıktı: LazyFrame.
-    '''
+    
     names = set(lf.collect_schema().names())
     if "price_tier_cat" not in names or user_sitewide_lf is None:
         return lf
@@ -817,15 +613,7 @@ def join_user_affinity_oof_like(lf: pl.LazyFrame) -> pl.LazyFrame:
     return out.drop(["__u_click"])
 
 def add_query_intent_flags_lazy(lf: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Regex-based intent flags from the query: gender (m/f), kids, color, size/number, discount intent.
-	•	Returns: pl.LazyFrame.
-
-	TÜRKÇE:
-	•	Ne yapar: Sorguda cinsiyet, çocuk, renk, beden/numara, indirim niyeti gibi regex tabanlı intent bayrakları üretir.
-	•	Çıktı: LazyFrame.
-	'''
+    
     names = set(lf.collect_schema().names())
     if "search_term_normalized" not in names:
         return lf
@@ -840,17 +628,7 @@ def add_query_intent_flags_lazy(lf: pl.LazyFrame) -> pl.LazyFrame:
     ])
 
 def add_intent_interactions_lazy(lf: pl.LazyFrame) -> pl.LazyFrame:
-    '''
-    ENGLISH:
-    •	Does: Cross-features between intents and price/discount/ranks/category/tag matches (e.g., discount-intent × discount_pct).
-	•	Returns: pl.LazyFrame.
-	•	Notes: Adds only when both operands exist, so it’s safe across varying schemas.
-
-	TÜRKÇE:
-	•	Ne yapar: Intent bayraklarını indirim/fiyat/rank ve kategori/etiket eşleşmeleriyle etkileşim (cross-feature) olarak genişletir.
-	•	Çıktı: LazyFrame.
-	•	Not: Sadece mevcut kolon kombinasyonlarını ekler (korumalı).
-	'''
+    
     names = set(lf.collect_schema().names())
     out = lf
     def has(*cols): return all(c in names for c in cols)
@@ -897,35 +675,9 @@ def add_intent_interactions_lazy(lf: pl.LazyFrame) -> pl.LazyFrame:
             terms.append((pl.col("q_is_discount_intent").cast(pl.Float32) * (1.0 - pl.col(rcol).cast(pl.Float32))).alias("int_disc_x_bestprice"))
     return out.with_columns(terms) if terms else out
 
-# ---- Build OOF features (train/test) ----
+# Build OOF features (train/test)
 def _build_oof_rank_features(train_path: str, test_path: str, k_folds: int = 5):
-    '''
-    ENGLISH:
-    •	Does (core pipeline):
-	    1.	Read minimal train/test columns with Polars scan.
-	    2.	Compute external signals: term CTR, user×term CTR, content×term CTR (smoothed), content sitewide means, aggregated content search stats, user metadata features, term IDF.
-	    3.	Apply the full feature pipeline (enrich_…, add_*, join_*).
-	    4.	OOF folds (train): For each fold, compute UC/TC/C CTR tables on the other folds only, join to validation, build weighted blend and score_prior, add CTR flags, collect.
-	    5.	Test: Recompute UC/TC/C CTR on full train, join to test, build the same blend and score_prior, add CTR flags.
-	•	Returns: (train_oof_df: pl.DataFrame, test_df: pl.DataFrame, full_prior: float).
-	•	Notes:
-	    1.	Fold id: hash(session_id) % k.
-	    2.	Weights: w = n / (n + alpha).
-	    3.	Blend: (score_uc*w_uc + score_tc*w_tc + score_c*w_c) / (w_uc + w_tc + w_c), then fallback chain → score_prior.
-
-    TÜRKÇE:
-    •	Ne yapar (çekirdek):
-	    1.	Train/test’i minimum kolonlarla scan eder.
-	    2.	Dış sinyaller (term/user×term/content×term CTR, sitewide, content search, user md, term idf) hesaplanır/collect edilir.
-	    3.	Feature pipeline (tüm add_* ve join_*) uygulanır.
-	    4.	Train için OOF katman: her fold’da grup CTR’ları (UC/TC/C) leakage-safe hesaplanır ve valid’e join edilir; ağırlıklarla karıştırılıp score_prior üretilir.
-	    5.	Test için full-train CTR’lar ile aynı karışım ve score_prior.
-	•	Çıktı: train_oof_df (pl.DataFrame), test_df (pl.DataFrame), full_prior (float).
-	•	Notlar:
-	    1.	__fold__ = hash(session_id) % k.
-	    2.	STREAMING_COLLECT destekli collect.
-	    3.	Ağırlıklar: w = n/(n+alpha); miks: (uc, tc, c) → __mix__ → score_prior.
-    '''
+   
     sch_tr = schema_of(train_path)
     sch_te = schema_of(test_path)
     base_cols = ["row_id","session_id","user_id_hashed","content_id_hashed","ts_hour","search_term_normalized"]
@@ -1034,7 +786,7 @@ def _build_oof_rank_features(train_path: str, test_path: str, k_folds: int = 5):
     base_lf = join_content_search_rollups_asof(base_lf)
     base_lf = join_user_affinity_oof_like(base_lf)
 
-    # --- join external signals ---
+    # join external signals 
     if term_ctr_df is not None:
         base_lf = base_lf.join(term_ctr_df.lazy(), on=["search_term_normalized"], how="left")
     if uterm_ctr_df is not None:
@@ -1050,7 +802,7 @@ def _build_oof_rank_features(train_path: str, test_path: str, k_folds: int = 5):
     if term_idf_df is not None:
         base_lf = base_lf.join(term_idf_df.lazy(), on=["search_term_normalized"], how="left")
 
-    # --- OOF fold assignment ---
+    # OOF fold assignment 
     if "session_id" not in have_cols_tr:
         raise RuntimeError("OOF için 'session_id' gerekiyor.")
     base_folded = base_lf.with_columns(
@@ -1065,7 +817,7 @@ def _build_oof_rank_features(train_path: str, test_path: str, k_folds: int = 5):
     have_uc = all(c in have_cols_tr for c in uc_cols)
     have_tc = all(c in have_cols_tr for c in tc_cols)
 
-    # --- OOF loop (train side) ---
+    # OOF loop (train side) 
     oof_parts = []
     for k in range(k_folds):
         print(f"  -> OOF fold {k + 1}/{k_folds}")
@@ -1136,7 +888,7 @@ def _build_oof_rank_features(train_path: str, test_path: str, k_folds: int = 5):
 
     train_oof_df = pl.concat(oof_parts)
 
-    # --- Test side: full-train CTR ---
+    # Test side: full-train CTR 
     full_prior = _compute_global_mean_from_lf(base_lf)
     if have_uc:
         ctr_uc_full = _smoothed_ctr_from_lf(base_lf, uc_cols, ALPHA_UC, full_prior, "score_uc", "n_uc")
@@ -1225,19 +977,9 @@ def _build_oof_rank_features(train_path: str, test_path: str, k_folds: int = 5):
     return train_oof_df, test_df, full_prior
 
 
-# ---- Pandas split & model helpers ----
+# Pandas split & model helpers 
 def _to_pandas_and_split_safe(train_df: pl.DataFrame, target_col: str):
-    '''
-    ENGLISH:
-    •	Does: Converts Polars OOF train to Pandas, picks numeric features (excluding id-like columns), performs a group-aware 80/20 split by session (or user), and prepares arrays for ranking.
-	•	Returns: X_tr, y_tr, grp_tr, X_va, y_va, grp_va, feature_cols, tr, va, group_key.
-	•	Notes: If no inferred features, it falls back to a curated list; casts features/target to float32.
-
-	TÜRKÇE:
-	•	Ne yapar: Polars train OOF’u Pandas’a çevirir, grup (session_id ya da user) bazlı %20 validation böler; feature kolonlarını seçer/cast eder.
-	•	Çıktı: (X_tr, y_tr, grp_tr, X_va, y_va, grp_va, feature_cols, tr, va, group_key).
-	•	Not: Feature seçimi, tipleri sayısal olan ve id benzeri kolonlar dışındaki tüm kolonlardır (fallback listesi var).
-    '''
+    
     # group key
     if "session_id" in train_df.columns:
         group_key = "session_id"
@@ -1304,17 +1046,7 @@ def _to_pandas_and_split_safe(train_df: pl.DataFrame, target_col: str):
 
 
 def _train_cb_ranker(X_tr, y_tr, grp_tr, X_va, y_va, grp_va, feature_names, tr, va, group_key):
-    '''
-    ENGLISH:
-    •	Does: Trains CatBoostRanker with YetiRank, evaluates NDCG:top=50, uses early stopping (od_type="Iter").
-	•	Returns: cb.CatBoostRanker.
-	•	Notes: Uses factorized group_id from group_key.
-
-	TÜRKÇE:
-	•	Ne yapar: CatBoost YetiRank ile sıralama modeli eğitir; eval metric NDCG:top=50.
-	•	Çıktı: cb.CatBoostRanker modeli.
-	•	Not: group_id olarak faktörize edilmiş grup kimliği kullanılır; use_best_model=True + od_wait.
-    '''
+    
     print("\n=== CatBoost Ranker ===")
     gtr = pd.factorize(tr[group_key])[0].astype(np.int64)
     gva = pd.factorize(va[group_key])[0].astype(np.int64)
@@ -1341,18 +1073,7 @@ def _train_cb_ranker(X_tr, y_tr, grp_tr, X_va, y_va, grp_va, feature_names, tr, 
 
 def _predict_and_write_submission(model, feature_cols, test_df: pl.DataFrame, prior: float,
                                   out_path: str, batch_size: int = 200_000):
-    '''
-    ENGLISH:
-    •	Does: Batched inference on test; applies sigmoid to raw scores; replaces non-finite with score_prior (row-wise) or prior (global); builds per-session ranked strings; writes CSV.
-	•	Returns: None (writes to out_path).
-	•	Notes: If session_id missing, falls back to user_id_hashed as session key.
-
-	TÜRKÇE:
-	•	Ne yapar: Test setini batch’ler halinde tahmin, logit → sigmoid çevirme, NaN/inf’te score_prior/prior fallback, submission strings oluşturma ve CSV yazma.
-	•	Girdi: Trende kullanılan feature_cols.
-	•	Çıktı: Dosyaya yazar; ayrıca kısa örnek log basar.
-	•	Not: Oturum anahtarı yoksa user_id_hashed yedeği kullanılır.
-	'''
+   
     print("\n=== Predict & Submission (CatBoost) ===")
     if not isinstance(model, cb.CatBoost):
         raise TypeError("CatBoostRanker bekleniyor.")
@@ -1408,18 +1129,8 @@ def _predict_and_write_submission(model, feature_cols, test_df: pl.DataFrame, pr
     print(submission_strings.head())
 
 
-# ---- Orchestrator ----
 def train_ltr_oof_and_write_submission(train_path, test_path, out_path, k_folds=5):
-    '''
-    ENGLISH:
-    •	Does: End-to-end orchestration: build OOF features → split → train CatBoostRanker → predict on test → write submission.
-	•	Returns: None (side-effects: training logs, submission file).
-
-	TÜRKÇE:
-	•	Ne yapar: Tüm orkestrasyon: OOF feature üret → Pandas split → CatBoostRanker eğit → Test tahmin → submission yaz.
-	•	Çıktı: Yok (yan etki: dosya yazar).
-	•	Not: Üst seviye çağrı; if train_sessions_file and test_sessions_file: bloğu burayı kullanır.
-	'''
+    
     train_df, test_df, global_prior = _build_oof_rank_features(train_path, test_path, k_folds)
     X_tr, y_tr, grp_tr, X_va, y_va, grp_va, feature_cols, tr, va, group_key = \
         _to_pandas_and_split_safe(train_df, TARGET_COL)
@@ -1427,7 +1138,7 @@ def train_ltr_oof_and_write_submission(train_path, test_path, out_path, k_folds=
     _predict_and_write_submission(model, feature_cols, test_df, global_prior, out_path)
 
 
-# ---- Run ----
+
 if train_sessions_file and test_sessions_file:
     train_ltr_oof_and_write_submission(
         train_sessions_file, test_sessions_file, SUBMIT_LTR_PATH, k_folds=K_FOLDS
